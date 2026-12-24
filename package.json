@@ -1,7 +1,7 @@
 {
   "name": "neigerium.imitateddescriptor",
   "displayName": "Imitated Descriptor",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "unity": "2022.3",
   "description": "Alternative scripts for VRC Avatar Descriptor for use outside of VRC",
     "author": {
