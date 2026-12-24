@@ -1,0 +1,14 @@
+{
+    "name": "neigerium.imitateddescriptor",
+    "rootNamespace": "neigerium",
+    "references": ["GUID:ad1b4ae1d7d1d464cb55273457911063"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
