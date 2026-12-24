@@ -35,13 +35,11 @@ internal sealed class ImitatedDescriptorEditor : Editor
         {
             Field("fx", "FX");
             Field("fxMode", "FX Mode");
-            if (descriptor.GetComponent<Animator>().runtimeAnimatorController)
-                EditorGUILayout.HelpBox("Overlay keeps the current controller. ImitatedContact sends values through this descriptor in either mode.", MessageType.Info);
+            Field("locomotion", "Base / Locomotion");
+            EditorGUILayout.HelpBox("Overlay uses Locomotion when assigned. External leaves the Animator controller to the host (VMC). Replace Animator uses FX alone.", MessageType.Info);
             slots = EditorGUILayout.Foldout(slots, "Other layers (settings only)", true);
             if (slots)
             {
-                using (new EditorGUI.DisabledScope(true))
-                    Field("locomotion", "Base / Locomotion (Unused)");
                 Field("additive", "Additive");
                 Field("gesture", "Gesture");
                 Field("action", "Action");

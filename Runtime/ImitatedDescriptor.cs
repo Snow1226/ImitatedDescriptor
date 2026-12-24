@@ -8,9 +8,9 @@ using Parameter = ImitatedExpressionParameters.Parameter;
 [AddComponentMenu("Imitated Descriptor/Imitated Descriptor")]
 public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContactOutput
 {
-    public enum FxMode { Overlay, ReplaceAnimator }
+    public enum FxMode { Overlay, ReplaceAnimator, External }
     public RuntimeAnimatorController fx;
-    [Tooltip("Overlay keeps the current Animator controller. Replace Animator exposes FX directly to other Animator components.")]
+    [Tooltip("Overlay uses Locomotion when assigned. External leaves body animation to the host. Replace Animator installs FX directly.")]
     public FxMode fxMode;
     public RuntimeAnimatorController locomotion, additive, gesture, action;
     public ImitatedExpressionsMenu expressionsMenu;
@@ -38,8 +38,9 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
     }
 
     private readonly ImitatedFxLayer layer = new ImitatedFxLayer();
-    private readonly List<(State state, int id, AnimatorControllerParameterType type)> observed =
-        new List<(State, int, AnimatorControllerParameterType)>();
+    private readonly ImitatedFxLayer body = new ImitatedFxLayer();
+    private readonly List<(State state, int id, AnimatorControllerParameterType type, bool fromBody)> observed =
+        new List<(State, int, AnimatorControllerParameterType, bool)>();
     private readonly Dictionary<string, State> states = new Dictionary<string, State>();
     private readonly List<Page> pages = new List<Page>();
     private readonly List<Pulse> pulses = new List<Pulse>();
@@ -61,7 +62,7 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         Parameter definition;
         if (initialized)
         {
-            if (layer.TryGetParameterType(key, out type)) return true;
+            if (body.TryGetParameterType(key, out type) || layer.TryGetParameterType(key, out type)) return true;
             if (!states.TryGetValue(key, out var state)) return false;
             definition = state.definition;
         }
@@ -100,8 +101,16 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         BindingVersion++;
         initialized = true;
         animator = GetComponent<Animator>();
-        layer.Bind(animator, fx, fxMode == FxMode.ReplaceAnimator);
-        reportEnabled = layer.TryGetParameterType("IsAnimatorEnabled", out var kind) &&
+        if (fxMode == FxMode.Overlay && locomotion && locomotion != fx)
+        {
+            body.Bind(animator, locomotion, true);
+            body.Write("Grounded", 1);
+            // Desktop preview has no tracking host to advance AvatarSelecting.
+            body.Write("TrackingType", 3);
+        }
+        layer.Bind(animator, fx, fxMode == FxMode.ReplaceAnimator, fxMode == FxMode.External);
+        WriteControllers("IsLocal", IsLocal ? 1 : 0);
+        reportEnabled = TryGetParameterType("IsAnimatorEnabled", out var kind) &&
             kind == AnimatorControllerParameterType.Bool;
         SyncAnimatorEnabled();
         CurrentMenu = expressionsMenu;
@@ -115,9 +124,10 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
             float value = p.Normalize(p.saved ? PlayerPrefs.GetFloat(key, p.defaultValue) : p.defaultValue);
             var state = new State { definition = p, key = key, value = value };
             states.Add(p.name, state);
-            if (layer.TryBindRead(p.name, out int id, out var type))
-                observed.Add((state, id, type));
-            layer.Write(p.name, value);
+            bool fromBody = body.TryBindRead(p.name, out int id, out var type);
+            if (fromBody || layer.TryBindRead(p.name, out id, out type))
+                observed.Add((state, id, type, fromBody));
+            WriteControllers(p.name, value);
         }
     }
 
@@ -130,6 +140,7 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         Flush();
         ResetControls();
         layer.Unbind();
+        body.Unbind();
         animator = null;
         reportEnabled = false;
         lastEnabled = null;
@@ -139,12 +150,16 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         initialized = false;
     }
 
+    // Drivers and expression controls can target either or both controllers.
+    private bool WriteControllers(string key, float value)
+        => body.Write(key, value) | layer.Write(key, value);
+
     public bool SetParameter(string key, float value)
     {
         if (!initialized || string.IsNullOrEmpty(key) || float.IsNaN(value) || float.IsInfinity(value)) return false;
-        if (!states.TryGetValue(key, out var state)) return layer.Write(key, value);
+        if (!states.TryGetValue(key, out var state)) return WriteControllers(key, value);
         value = state.definition.Normalize(value);
-        layer.Write(key, value);
+        WriteControllers(key, value);
         Store(state, value);
         return true;
     }
@@ -162,7 +177,7 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
     {
         if (string.IsNullOrEmpty(key)) return 0;
         if (states.TryGetValue(key, out var state)) return state.value;
-        return layer.TryRead(key, out float value) ? value : 0;
+        return body.TryRead(key, out float value) || layer.TryRead(key, out value) ? value : 0;
     }
 
     private void Flush()
@@ -207,7 +222,7 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
     {
         if (!reportEnabled || !animator) return;
         bool active = animator.isActiveAndEnabled;
-        if (lastEnabled != active && layer.Write("IsAnimatorEnabled", active ? 1f : 0f))
+        if (lastEnabled != active && WriteControllers("IsAnimatorEnabled", active ? 1f : 0f))
             lastEnabled = active;
     }
 
@@ -228,11 +243,17 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
     {
         UpdatePose();
         // Observe changes from animations and other components without replacing their values each frame.
-        if (observed.Count != 0 && layer.TryBeginRead(out bool layered))
+        if (observed.Count != 0)
         {
+            bool readFx = layer.TryBeginRead(out bool layered);
+            bool readBody = body.TryBeginRead(out _);
             foreach (var item in observed)
-                if (layer.TryReadBound(item.id, item.type, layered, out float value))
+            {
+                if (item.fromBody ? !readBody : !readFx) continue;
+                var source = item.fromBody ? body : layer;
+                if (source.TryReadBound(item.id, item.type, !item.fromBody && layered, out float value))
                     Store(item.state, item.state.definition.Normalize(value));
+            }
         }
 
         for (int i = 0; i < pages.Count; i++)

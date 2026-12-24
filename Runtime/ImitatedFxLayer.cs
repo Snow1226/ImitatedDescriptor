@@ -15,12 +15,12 @@ internal sealed class ImitatedFxLayer
     private readonly Dictionary<string, AnimatorControllerParameter> bindings =
         new Dictionary<string, AnimatorControllerParameter>();
 
-    public void Bind(Animator animator, RuntimeAnimatorController fx, bool replace)
+    public void Bind(Animator animator, RuntimeAnimatorController fx, bool replace, bool external = false)
     {
         target = animator;
         if (!target || !fx) return;
         original = target.runtimeAnimatorController;
-        if (!original || original == fx || replace)
+        if ((!external && !original) || original == fx || replace)
         {
             if (original != fx)
             {
