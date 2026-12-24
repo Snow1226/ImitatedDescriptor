@@ -99,7 +99,11 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         Shutdown();
         BindingVersion++;
         initialized = true;
-        layer.Bind(GetComponent<Animator>(), fx, fxMode == FxMode.ReplaceAnimator);
+        animator = GetComponent<Animator>();
+        layer.Bind(animator, fx, fxMode == FxMode.ReplaceAnimator);
+        reportEnabled = layer.TryGetParameterType("IsAnimatorEnabled", out var kind) &&
+            kind == AnimatorControllerParameterType.Bool;
+        SyncAnimatorEnabled();
         CurrentMenu = expressionsMenu;
         if (!expressionParameters) return;
         var scope = string.IsNullOrEmpty(saveId)
@@ -126,6 +130,9 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         Flush();
         ResetControls();
         layer.Unbind();
+        animator = null;
+        reportEnabled = false;
+        lastEnabled = null;
         observed.Clear();
         states.Clear();
         CurrentMenu = null;
@@ -192,8 +199,21 @@ public sealed partial class ImitatedDescriptor : MonoBehaviour, IImitatedContact
         PlayerPrefs.Save();
     }
 
+    private Animator animator;
+    private bool reportEnabled;
+    private bool? lastEnabled;
+
+    private void SyncAnimatorEnabled()
+    {
+        if (!reportEnabled || !animator) return;
+        bool active = animator.isActiveAndEnabled;
+        if (lastEnabled != active && layer.Write("IsAnimatorEnabled", active ? 1f : 0f))
+            lastEnabled = active;
+    }
+
     private void Update()
     {
+        SyncAnimatorEnabled();
         UpdateFades(Time.deltaTime);
         for (int i = pulses.Count - 1; i >= 0; i--)
         {

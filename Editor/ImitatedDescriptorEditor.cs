@@ -40,7 +40,8 @@ internal sealed class ImitatedDescriptorEditor : Editor
             slots = EditorGUILayout.Foldout(slots, "Other layers (settings only)", true);
             if (slots)
             {
-                Field("locomotion", "Base / Locomotion");
+                using (new EditorGUI.DisabledScope(true))
+                    Field("locomotion", "Base / Locomotion (Unused)");
                 Field("additive", "Additive");
                 Field("gesture", "Gesture");
                 Field("action", "Action");
